@@ -535,6 +535,20 @@ public class DimseDataAccessTest {
     }
 
     @Test
+    public void seriesQueryIsScopedFromTheProject() {
+        final Attributes keys = new Attributes();
+        keys.setString(Tag.SeriesInstanceUID, VR.UI, "1.2.3.4");
+        final String sql = newAccess().buildSeriesQuery(keys, new MapSqlParameterSource());
+        // xnat_imagesessiondata.uid has no index: reach the session by id
+        // from the project's experiments, not by UID alone.
+        assertTrue(sql.contains("WHERE e.project = :projectId"));
+        assertTrue(sql.contains("WHERE es.project = :projectId"));
+        assertTrue(sql.contains("FROM project_experiments pe\nJOIN xnat_imagesessiondata i\n"
+                + "  ON i.id = pe.experiment_id"));
+        assertTrue(sql.endsWith("WHERE i.uid = :studyUid AND sc.uid = :uid"));
+    }
+
+    @Test
     public void patientCountsOnlyImageSessions() {
         final String sql = newAccess().buildPatientQuery(
                 new Attributes(), new MapSqlParameterSource());

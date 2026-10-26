@@ -334,11 +334,23 @@ Shared-into-project sessions are included by the
 Row mapper: `query/impl/DimseDataAccess.searchSeries`
 (`query/impl/DimseDataAccess.java:174-197`).
 
-SQL: `sql/search-series.sql`. The join scopes results to the
-provided Study UID plus the requested project (or a share into
-it) at `sql/search-series.sql:23-29`. File count is a `LATERAL`
-sub-query correlated with the scan (`:14-22`), so it reads only this
-study's resources (§5.10).
+SQL: `sql/search-series.sql`. The `project_experiments` CTE
+(`sql/search-series.sql:7-15`) unions the project's own experiments
+and those shared into it, as in `search-studies.sql`. The session
+is joined to it by `id` (`sql/search-series.sql:21-25`) and the
+Study UID filtered last (`:37`). File count is a `LATERAL` sub-query
+correlated with the scan (`:27-35`), so it reads only this study's resources (§5.10).
+
+> **Regression hazard.** `xnat_imagesessiondata.uid` has no index in
+> the XNAT schema (only `id`), so a query that finds the session by
+> Study UID first reads every image session on the site. Keep the
+> session reached from the project: `e.project` and
+> `xnat_experimentdata_share.project` are indexed. Do not go back to
+> `WHERE i.uid = … AND (e.project = … OR EXISTS …)`, which the
+> planner can only start from the UID. Text-checked by
+> `seriesQueryIsScopedFromTheProject` in `DimseDataAccessTest`; the
+> plan itself is checked only by `EXPLAIN` against a database. The
+> XFT lookups by UID at IMAGE level and in C-GET have the same cost.
 
 `Modality` is passed through `dicomModality` (see §5.9).
 
@@ -519,8 +531,8 @@ appended as ` AND …` by `buildStudyQuery` (`:82-88`),
 `search-patients.sql` parenthesizes its project-scope disjunction,
 so the filters restrict rows rather than attaching to a
 `LEFT JOIN … ON`. `search-series.sql` ends with its top-level
-`WHERE`, whose project-scope disjunction is parenthesized
-(`sql/search-series.sql:23-29`).
+`WHERE` on the Study UID (`sql/search-series.sql:37`); project
+scope is in its `project_experiments` CTE.
 
 - `addStudyFilters` (`query/impl/DimseDataAccess.java:239-247`): StudyInstanceUID, StudyDate,
   AccessionNumber, PatientID, PatientName.
@@ -717,8 +729,8 @@ keyword contains a space.
 
 - STUDY: `sql/search-studies.sql:35`, in the `scan_file_counts`
   CTE (`:24-37`), already limited to the project's sessions.
-- SERIES: `sql/search-series.sql:21`, in a `LATERAL` sub-query
-  (`:14-22`) correlated with `sc.xnat_imagescandata_id`.
+- SERIES: `sql/search-series.sql:34`, in a `LATERAL` sub-query
+  (`:27-35`) correlated with `sc.xnat_imagescandata_id`.
 - PATIENT: `sql/search-patients.sql:44`, in a `LATERAL` sub-query
   (`:37-45`) per scan.
 
